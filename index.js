@@ -1,16 +1,17 @@
-import express from 'express';
-import cors from 'cors'
-import createSettingsRouter from './doctor/settings.js';
-import { connectToMongoDB } from './db/mongodb.js';
+import express from "express";
+import cors from "cors";
+import createSettingsRouter from "./doctor/settings.js";
+import { connectToMongoDB } from "./db/mongodb.js";
 import {
   usersCollection,
   doctorSettingsCollection,
   doctorScheduleCollection,
-  BookingCollection
-} from './db/collection.js';
+  BookingCollection,
+} from "./db/collection.js";
 
-import 'dotenv/config'
-import { ObjectId } from 'mongodb';
+import "dotenv/config";
+import { ObjectId } from "mongodb";
+import { authenticateJwt, requireRoles } from "./middleware/auth.js";
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -18,7 +19,7 @@ const port = process.env.PORT || 5000;
 app.use(express.json());
 app.use(cors());
 
- await connectToMongoDB()
+await connectToMongoDB();
 
 // Doctor API
 app.get("/doctors", async (req, res) => {
@@ -26,7 +27,7 @@ app.get("/doctors", async (req, res) => {
   const query = { role: "doctor" };
   const doctorProjection = {
     name: 1,
-    intro:1,
+    intro: 1,
     emailVerified: 1,
     image: 1,
     role: 1,
@@ -44,7 +45,7 @@ app.get("/doctors", async (req, res) => {
     speciality: 1,
     subSpeciality: 1,
     verificationStatus: 1,
-    tags: 1
+    tags: 1,
   };
 
   if (search) {
@@ -65,11 +66,11 @@ app.get("/doctors", async (req, res) => {
       "speciality",
       "subSpeciality",
       "verificationStatus",
-      "tags"
+      "tags",
     ];
 
     query.$or = searchableFields.map((field) => ({
-      [field]: { $regex: search, $options: "i" }
+      [field]: { $regex: search, $options: "i" },
     }));
   }
 
@@ -81,9 +82,7 @@ app.get("/doctors", async (req, res) => {
     query.availability = availability;
   }
 
-  const sortOptions = sort === "most_reviews"
-    ? { reviewCount: -1 }
-    : {};
+  const sortOptions = sort === "most_reviews" ? { reviewCount: -1 } : {};
 
   const result = await usersCollection
     .find(query, { projection: doctorProjection })
@@ -91,11 +90,10 @@ app.get("/doctors", async (req, res) => {
     .toArray();
 
   res.send(result);
-})
+});
 
-// patch 
+// patch
 app.use("/doctor/settings", createSettingsRouter(doctorSettingsCollection));
-
 
 app.get("/doctor/settings", async (req, res) => {
   const { userId } = req.query;
@@ -103,7 +101,7 @@ app.get("/doctor/settings", async (req, res) => {
   if (!ObjectId.isValid(userId)) {
     return res.status(400).json({
       success: false,
-      message: "Invalid or missing userId"
+      message: "Invalid or missing userId",
     });
   }
 
@@ -122,34 +120,31 @@ app.get("/doctor/settings", async (req, res) => {
     speciality: 1,
     subSpeciality: 1,
     verificationStatus: 1,
-    tags: 1
+    tags: 1,
   };
 
   const [profile, settings] = await Promise.all([
     usersCollection.findOne(
       { _id: objectId, role: "doctor" },
-      { projection: publicProfileProjection }
+      { projection: publicProfileProjection },
     ),
     doctorSettingsCollection.findOne({
-      $or: [
-        { userId: objectId },
-        { userId }
-      ]
-    })
+      $or: [{ userId: objectId }, { userId }],
+    }),
   ]);
 
   if (!profile) {
     return res.status(404).json({
       success: false,
-      message: "Doctor not found"
+      message: "Doctor not found",
     });
   }
 
   res.json({
     profile,
-    settings
+    settings,
   });
-})
+});
 
 app.get("/doctor/schedule", async (req, res) => {
   const { userId } = req.query;
@@ -157,21 +152,18 @@ app.get("/doctor/schedule", async (req, res) => {
   if (!ObjectId.isValid(userId)) {
     return res.status(400).json({
       success: false,
-      message: "Invalid or missing userId"
+      message: "Invalid or missing userId",
     });
   }
 
   const schedule = await doctorScheduleCollection.findOne({
-    $or: [
-      { userId: new ObjectId(userId) },
-      { userId }
-    ]
+    $or: [{ userId: new ObjectId(userId) }, { userId }],
   });
 
   if (!schedule) {
     return res.status(404).json({
       success: false,
-      message: "Doctor schedule not found"
+      message: "Doctor schedule not found",
     });
   }
 
@@ -179,75 +171,146 @@ app.get("/doctor/schedule", async (req, res) => {
 });
 
 // isUserId,verifyRole:doctor
-app.patch("/doctor/schedule", async (req,res)=>{  
-  const {userId,...data}=req.body
-  // console.log(userId,data)
-  const result = await doctorScheduleCollection.updateOne(
-    { userId },
-    { $set: data },
-    { upsert: true }
-  )
+app.patch(
+  "/doctor/schedule",
+  authenticateJwt,
+  requireRoles("doctor"),
+  async (req, res) => {
+    const { userId: _userId, ...data } = req.body;
+    const userId = req.auth.id;
+    // console.log(userId,data)
+    const result = await doctorScheduleCollection.updateOne(
+      { userId },
+      { $set: data },
+      { upsert: true },
+    );
 
-  res.send(result)
-})
+    res.send(result);
+  },
+);
 
-
- app.get("/users",async(req,res)=>{
-    const result = await usersCollection.find().toArray()
-    res.send(result)
- })
-  app.patch("/users",async(req,res)=>{
+app.get("/users", async (req, res) => {
+  const result = await usersCollection.find().toArray();
+  res.send(result);
+});
+app.patch(
+  "/users",
+  authenticateJwt,
+  requireRoles("doctor"),
+  async (req, res) => {
     //email destruct because it's not changeable that's why remove before sending to to database
-    const {userId,email,...profile}  = req.body
+    const { userId: _userId, email, ...profile } = req.body;
+    const userId = req.auth.id;
     // console.log(userId)
     const result = await usersCollection.updateOne(
-      { _id:new ObjectId(userId) },
+      { _id: new ObjectId(userId) },
       { $set: profile },
-      { upsert: true }
-    )
-    res.send(result)
- })
+      { upsert: true },
+    );
+    res.send(result);
+  },
+);
 
+// Booking Related Api
 
- // Booking Related Api 
-
- app.post("/booking",async(req,res)=>{
-    const booking = req.body
-    const result = await BookingCollection.insertOne(booking)
+app.post(
+  "/booking",
+  authenticateJwt,
+  requireRoles("patient", "admin"),
+  async (req, res) => {
+    const booking = {
+      ...req.body,
+      patientId: req.auth.id,
+    };
+    const result = await BookingCollection.insertOne(booking);
     // console.log(result)
-    res.send(result)
- })
+    res.send(result);
+  },
+);
 app.get("/booking", async (req, res) => {
-  const { doctorId, patientId } = req.query
-  const filter = {}
+  const { doctorId, patientId } = req.query;
+  const filter = {};
 
   if (doctorId) {
     if (!ObjectId.isValid(doctorId)) {
-      return res.status(400).json({ success: false, message: "Invalid doctorId" })
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid doctorId" });
     }
-    filter.doctorId = doctorId // or new ObjectId(doctorId) if stored as ObjectId
+    filter.doctorId = doctorId; // or new ObjectId(doctorId) if stored as ObjectId
   }
 
   if (patientId) {
     if (!ObjectId.isValid(patientId)) {
-      return res.status(400).json({ success: false, message: "Invalid patientId" })
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid patientId" });
     }
-    filter.patientId = patientId // or new ObjectId(patientId) if stored as ObjectId
+    filter.patientId = patientId; // or new ObjectId(patientId) if stored as ObjectId
   }
 
-  if (Object.keys(filter).length === 0) {
-    return res.status(400).json({
-      success: false,
-      message: "Provide at least doctorId or patientId",
-    })
-  }
+  const bookings = await BookingCollection.find(filter).toArray();
+  res.json(bookings);
+});
 
-  const bookings = await BookingCollection.find(filter).toArray()
-  res.json(bookings)
-})
+app.patch(
+  "/booking/:id",
+  authenticateJwt,
+  requireRoles("admin", "system"),
+  async (req, res) => {
+    const { id } = req.params;
+    const { status } = req.body;
+    const allowedStatuses = new Set([
+      "pending",
+      "paid",
+      "approved",
+      "completed",
+      "cancelled",
+      "failed",
+      "refunded",
+      "reschedule",
+    ]);
 
-app.get('/', (req, res) => {
-  res.send('Doctors App Server Running');
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking id",
+      });
+    }
+
+    if (!allowedStatuses.has(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking status",
+      });
+    }
+
+    const result = await BookingCollection.updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          status,
+          updatedAt: new Date(),
+        },
+      },
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      modifiedCount: result.modifiedCount,
+    });
+  },
+);
+
+app.get("/", (req, res) => {
+  res.send("Doctors App Server Running");
 });
 
 app.listen(port, () => {
