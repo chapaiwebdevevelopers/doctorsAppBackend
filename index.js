@@ -5,7 +5,8 @@ import { connectToMongoDB } from './db/mongodb.js';
 import {
   usersCollection,
   doctorSettingsCollection,
-  doctorScheduleCollection
+  doctorScheduleCollection,
+  BookingCollection
 } from './db/collection.js';
 
 import 'dotenv/config'
@@ -207,6 +208,43 @@ app.patch("/doctor/schedule", async (req,res)=>{
     res.send(result)
  })
 
+
+ // Booking Related Api 
+
+ app.post("/booking",async(req,res)=>{
+    const booking = req.body
+    const result = await BookingCollection.insertOne(booking)
+    // console.log(result)
+    res.send(result)
+ })
+app.get("/booking", async (req, res) => {
+  const { doctorId, patientId } = req.query
+  const filter = {}
+
+  if (doctorId) {
+    if (!ObjectId.isValid(doctorId)) {
+      return res.status(400).json({ success: false, message: "Invalid doctorId" })
+    }
+    filter.doctorId = doctorId // or new ObjectId(doctorId) if stored as ObjectId
+  }
+
+  if (patientId) {
+    if (!ObjectId.isValid(patientId)) {
+      return res.status(400).json({ success: false, message: "Invalid patientId" })
+    }
+    filter.patientId = patientId // or new ObjectId(patientId) if stored as ObjectId
+  }
+
+  if (Object.keys(filter).length === 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Provide at least doctorId or patientId",
+    })
+  }
+
+  const bookings = await BookingCollection.find(filter).toArray()
+  res.json(bookings)
+})
 
 app.get('/', (req, res) => {
   res.send('Doctors App Server Running');
